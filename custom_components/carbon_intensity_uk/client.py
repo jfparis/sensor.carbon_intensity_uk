@@ -1,11 +1,10 @@
 """Client."""
-import logging
+
 from datetime import datetime, timezone
+import logging
 
 import aiohttp
 import numpy as np
-
-from .const import INTENSITY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,7 +25,7 @@ intensity_indexes = {
 class Client:
     """Carbon Intensity API Client"""
 
-    def __init__(self, postcode):
+    def __init__(self, postcode) -> None:
         self.postcode = postcode
         self.headers = {"Accept": "application/json"}
         _LOGGER.debug(str(self))
@@ -42,10 +41,9 @@ class Client:
             % (from_time.strftime("%Y-%m-%dT%H:%MZ"), self.postcode)
         )
         _LOGGER.debug("Request: %s" % request_url)
-        async with aiohttp.ClientSession() as session:
-            async with session.get(request_url) as resp:
-                json_response = await resp.json()
-                return json_response
+        async with aiohttp.ClientSession() as session, session.get(request_url) as resp:
+            json_response = await resp.json()
+            return json_response
 
     async def async_get_data(self, from_time=None, target="low"):
         try:
@@ -68,6 +66,7 @@ def generate_response(json_response, target="low"):
     response = {}
     data = json_response["data"]["data"]
     postcode = json_response["data"]["postcode"]
+    one_day_forecast = True
     two_day_forecast = True
 
     current_intensity_index = intensity_indexes[datetime.now().year]
@@ -87,16 +86,12 @@ def generate_response(json_response, target="low"):
     # sanitise input length
     if datetime.strptime(data[0]["to"], "%Y-%m-%dT%H:%MZ").replace(
         tzinfo=timezone.utc
-    ) < datetime.utcnow().replace(tzinfo=timezone.utc):
+    ) < datetime.now(tz=timezone.utc):
         data.pop(0)
     if len(data) > 96:
         data = data[0:96]
-    # if len(data) < 48:
-    #    return {"error": "malformed data"}
     if len(data) % 2 == 1:
         data.pop(-1)
-    if len(data) < 56:  # 48+8 (one day plus 1 four hour period)
-        two_day_forecast = False
 
     for period in data:
         period_start.append(
@@ -117,19 +112,25 @@ def generate_response(json_response, target="low"):
     hours_start = period_start[::2]
     hours_end = period_end[1::2]
 
-    first_day_length = min(24, hourly_intensities.shape[0])
-    average_intensity24h = np.convolve(
-        hourly_intensities[:first_day_length], np.ones(4) / 4, "valid"
-    )
-    best24h = np.argmin(average_intensity24h)
+    if len(data) < 8:
+        one_day_forecast = False
+        best24h = 0
 
-    if two_day_forecast:
+    else:
+        first_day_length = min(24, hourly_intensities.shape[0])
+        average_intensity24h = np.convolve(
+            hourly_intensities[:first_day_length], np.ones(4) / 4, "valid"
+        )
+        best24h = np.argmin(average_intensity24h)
+
+    if len(data) < 56:  # 48+8 (one day plus 1 four hour period)
+        two_day_forecast = False
+        best48h = 0
+    else:
         average_intensity48h = np.convolve(
             hourly_intensities[24:], np.ones(4) / 4, "valid"
         )
         best48h = np.argmin(average_intensity48h)
-    else:
-        best48h = 0
 
     hourly_forecast = []
     for i in range(len(hours_start)):
@@ -141,7 +142,8 @@ def generate_response(json_response, target="low"):
                 "index": get_index(hourly_intensities[i]),
                 "optimal": True
                 if (
-                    hours_start[i] >= hours_start[best24h]
+                    one_day_forecast
+                    and hours_start[i] >= hours_start[best24h]
                     and hours_end[i] <= hours_end[best24h + 3]
                 )
                 or (

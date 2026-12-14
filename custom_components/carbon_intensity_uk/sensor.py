@@ -1,4 +1,5 @@
 """Sensor platform for carbon intensity UK."""
+
 from .const import (
     DEFAULT_NAME,
     DOMAIN,
@@ -7,7 +8,6 @@ from .const import (
     INTENSITY,
     LOW_ICON,
     MODERATE_ICON,
-    SENSOR,
 )
 from .entity import CarbonIntensityEntity
 

@@ -1,4 +1,5 @@
 """CarbonIntensityEntity class"""
+
 from homeassistant.helpers import entity
 
 from .const import DOMAIN, NAME, VERSION
@@ -27,7 +28,7 @@ class CarbonIntensityEntity(entity.Entity):
     @property
     def device_info(self):
         return {
-            "identifiers": {(DOMAIN, self.unique_id)},
+            "identifiers": {(DOMAIN, self.config_entry.entry_id)},
             "name": NAME,
             "model": VERSION,
             "manufacturer": NAME,
